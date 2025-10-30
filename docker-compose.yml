@@ -1,0 +1,104 @@
+
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./postgres/init:/docker-entrypoint-initdb.d
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  chat:
+    build: ./chat
+    environment:
+      PORT: 3000
+      JWT_SECRET: ${JWT_SECRET}
+      PGHOST: postgres
+      PGUSER: appuser
+      PGPASSWORD: apppassword
+      PGDATABASE: appdb
+      PGPORT: 5432
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  dashboard:
+    build: ./dashboard
+    environment:
+      PORT: 4000
+      JWT_SECRET: ${JWT_SECRET}
+      DASHBOARD_API_KEY: ${DASHBOARD_API_KEY}
+      PGHOST: postgres
+      PGUSER: appuser
+      PGPASSWORD: apppassword
+      PGDATABASE: appdb
+      PGPORT: 5432
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  nginx:
+    build: ./nginx
+    ports:
+      - "80:80"
+    depends_on:
+      - chat
+      - dashboard
+
+  n8n:
+    image: n8nio/n8n:1.117.3
+    ports:
+      - "5678:5678"
+    env_file:
+      - .env
+    environment:
+      N8N_HOST: localhost
+      N8N_PORT: 5678
+      N8N_PROTOCOL: http
+      DB_TYPE: postgresdb
+      DB_POSTGRESDB_HOST: postgres
+      DB_POSTGRESDB_PORT: 5432
+      DB_POSTGRESDB_DATABASE: n8ndb
+      DB_POSTGRESDB_USER: n8nuser
+      DB_POSTGRESDB_PASSWORD: n8npassword
+      N8N_SECURE_COOKIE: "false"
+      N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
+      N8N_ALLOWED_ENV_VARS: "SENDGRID_API_KEY,SENDGRID_TO,SENDGRID_FROM"
+      # Optional: email via SendGrid for the sample workflow (loaded from .env)
+      SENDGRID_API_KEY: ${SENDGRID_API_KEY}
+      SENDGRID_TO: ${SENDGRID_TO}
+      SENDGRID_FROM: ${SENDGRID_FROM}
+    volumes:
+      - n8n_data:/home/node/.n8n
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+  n8n_data:
+
+

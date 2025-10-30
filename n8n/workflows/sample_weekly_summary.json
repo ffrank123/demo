@@ -1,0 +1,83 @@
+{
+  "name": "Weekly Chat Summary",
+  "nodes": [
+    {
+      "parameters": {
+        "triggerTimes": {
+          "item": [
+            {
+              "mode": "everyWeek",
+              "hour": 8,
+              "weekday": "monday"
+            }
+          ]
+        }
+      },
+      "id": "cron",
+      "name": "Cron",
+      "type": "n8n-nodes-base.cron",
+      "typeVersion": 1,
+      "position": [
+        280,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "none",
+        "url": "http://dashboard:4000/api/stats",
+        "options": {}
+      },
+      "id": "http_request",
+      "name": "Fetch Stats",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        560,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "fromEmail": "{{ $json[\"env\"]?.SMTP_FROM || 'from@example.com' }}",
+        "toEmail": "you@example.com",
+        "subject": "Resumen semanal del chat",
+        "text": "Mensajes por día: {{ JSON.stringify($json.messagesPerDay) }}\nUsuarios totales: {{ $json.users.total_users }}"
+      },
+      "id": "email",
+      "name": "Send Email",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 3.2,
+      "position": [
+        840,
+        240
+      ]
+    }
+  ],
+  "connections": {
+    "Cron": {
+      "main": [
+        [
+          {
+            "node": "Fetch Stats",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Stats": {
+      "main": [
+        [
+          {
+            "node": "Send Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}
+
+

@@ -1,0 +1,120 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Chat</title>
+    <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
+    <style>
+      :root { --border:#e5e7eb; }
+      body { font-family: system-ui, Arial, sans-serif; margin:0; background:#f8fafc; }
+      .container { max-width: 1200px; margin: 0 auto; padding: 1rem; }
+      .controls { display:flex; gap:.5rem; align-items:center; flex-wrap:wrap; }
+      input, button { padding:.5rem .75rem; font-size:1rem; border:1px solid #cbd5e1; border-radius:.5rem; }
+      button { background:#2563eb; color:#fff; border-color:#2563eb; cursor:pointer; }
+      button.secondary { background:#fff; color:#0f172a; border-color:#cbd5e1; }
+      #layout { display:grid; grid-template-columns: 320px 1fr; gap:1rem; align-items:start; }
+      @media (max-width: 900px){ #layout { grid-template-columns: 1fr; } }
+      #chat { background:#fff; border:1px solid var(--border); border-radius:.75rem; height: min(52vh, 520px); display:flex; flex-direction:column; }
+      #log { flex:1; overflow:auto; padding:1rem; }
+      .composer { display:flex; gap:.5rem; border-top:1px solid #e5e7eb; padding:.75rem; }
+      #msg { flex:1; }
+    </style>
+  </head>
+  <body>
+    <div class="container">
+      <h2>Chat</h2>
+      <div class="controls" style="justify-content:space-between;">
+        <div style="display:flex; gap:.5rem; align-items:center;">
+          <input id="room" placeholder="Sala" value="general" />
+          <button id="join" type="button">Unirse</button>
+          <button id="leave" type="button" class="secondary">Salir</button>
+        </div>
+        <div style="display:flex; gap:.5rem; align-items:center;">
+          <span id="whoami" style="color:#64748b"></span>
+          <button id="logout" type="button" class="secondary">Cerrar sesión</button>
+        </div>
+      </div>
+      <div id="layout">
+        <div id="left" style="display:flex; flex-direction:column; gap:.75rem;">
+          <div style="background:#fff; border:1px solid #e5e7eb; border-radius:.75rem; padding:1rem;">
+            <h3 style="margin:.25rem 0 .75rem;">Mis salas</h3>
+            <ul id="myRooms" style="list-style:none; padding-left:0; margin:0; display:flex; flex-direction:column; gap:.25rem;"></ul>
+          </div>
+          <div style="background:#fff; border:1px solid #e5e7eb; border-radius:.75rem; padding:1rem;">
+            <h3 style="margin:.25rem 0 .75rem;">Hablar con un email</h3>
+            <div style="display:flex; gap:.5rem;">
+              <input id="dmEmail" placeholder="email@dominio.com" style="flex:1" />
+              <button id="btnDM" type="button">Iniciar</button>
+            </div>
+          </div>
+          <div style="background:#fff; border:1px solid #e5e7eb; border-radius:.75rem; padding:1rem;">
+            <h3 style="margin:.25rem 0 .75rem;">Salas públicas</h3>
+            <div style="display:flex; gap:.5rem; margin-bottom:.5rem;">
+              <input id="roomSearch" placeholder="Buscar sala..." style="flex:1" />
+              <button id="btnSearch" type="button" class="secondary">Buscar</button>
+            </div>
+            <div style="display:flex; gap:.5rem; margin-bottom:.5rem;">
+              <input id="roomCreate" placeholder="Crear sala..." style="flex:1" />
+              <button id="btnCreate" type="button">Crear</button>
+            </div>
+            <ul id="publicRooms" style="list-style:none; padding-left:0; margin:0; display:flex; flex-direction:column; gap:.25rem;"></ul>
+          </div>
+        </div>
+        <div id="chat" style="margin-top:.5rem;">
+        <div id="log"></div>
+        <div class="composer">
+          <input id="msg" placeholder="Escribe un mensaje..." />
+            <button id="send" type="button">Enviar</button>
+        </div>
+        </div>
+      </div>
+    </div>
+    <script>
+      document.addEventListener('DOMContentLoaded', function(){
+        function goAuth(){ location.href='/auth.html'; }
+        const token = localStorage.getItem('token'); if(!token){ goAuth(); return; }
+        function parseJwt(t){ try { return JSON.parse(atob((t||'').split('.')[1])); } catch { return {}; } }
+        const payload = parseJwt(token||'');
+        const el = (id)=>document.getElementById(id);
+        el('whoami').textContent = 'Conectado: ' + (payload.username||'');
+
+        let socket = null; let currentRoom=null; let currentUser=payload.username||'';
+        function append(text){ const d=document.createElement('div'); d.textContent=text; el('log').appendChild(d); el('log').scrollTop=el('log').scrollHeight; }
+        function fmt(d){ const dt=new Date(d); return dt.toLocaleTimeString(); }
+
+        el('join').onclick = ()=>{
+          const room = el('room').value.trim(); const username = currentUser||'user'+Math.floor(Math.random()*1000);
+          if(!room) return; currentRoom=room; currentUser=username;
+          if(socket) socket.disconnect();
+          socket = io('/', { transports:['websocket'], auth:{ token: localStorage.getItem('token')||'' } });
+          socket.on('system', (p)=>append(p.message));
+          socket.on('history', (items)=>items.forEach(m=>append(`[${fmt(m.created_at)}] ${m.username}: ${m.content}`)));
+          socket.on('message', (m)=>append(`[${fmt(m.created_at||Date.now())}] ${m.username}: ${m.content}`));
+          socket.emit('join', { room, username });
+          append(`Conectado a sala ${room} como ${username}`);
+        };
+
+        function sendMessage(){ const content = el('msg').value.trim(); if(!currentRoom||!currentUser||!content) return; socket.emit('message', { room: currentRoom, username: currentUser, content }); el('msg').value=''; }
+        el('send').onclick = sendMessage;
+        el('msg').addEventListener('keydown', (e)=>{ if(e.key==='Enter'){ e.preventDefault(); sendMessage(); }});
+
+        el('leave').onclick = ()=>{ if(socket && currentRoom){ socket.emit('leave', { room: currentRoom }); append('Has salido de '+currentRoom); currentRoom=null; } };
+        el('logout').onclick = ()=>{ localStorage.removeItem('token'); goAuth(); };
+
+        async function api(path, method, body){ const token = localStorage.getItem('token')||''; const res = await fetch(path, { method: method||'GET', headers: {'Content-Type':'application/json','Authorization':'Bearer '+token }, body: body?JSON.stringify(body):undefined }); return res.json(); }
+
+        async function loadMyRooms(){ const ul = el('myRooms'); if(!ul) return; const rows = await api('/me/rooms'); ul.innerHTML=''; rows.forEach(r=>{ const li=document.createElement('li'); li.innerHTML=`<div style="display:flex;justify-content:space-between;align-items:center;border:1px solid #e5e7eb;border-radius:.5rem;padding:.5rem .75rem;"><span>${r.name}</span><button data-room="${r.name}" type="button">Abrir</button></div>`; li.querySelector('button').onclick=(ev)=>{ el('room').value=ev.target.getAttribute('data-room'); el('join').click(); }; ul.appendChild(li); }); }
+        loadMyRooms();
+
+        el('btnDM').onclick = async ()=>{ const email = el('dmEmail').value.trim(); if(!email) return; const resp = await api('/dm/start','POST',{ email }); if(resp && resp.room){ el('room').value = resp.room; el('join').click(); el('dmEmail').value=''; loadMyRooms(); } };
+
+        async function refreshRooms(){ const q = el('roomSearch')?.value.trim() || ''; const ul = el('publicRooms'); if(!ul) return; ul.innerHTML=''; const list = await fetch('/rooms?q='+encodeURIComponent(q)); const rows = await list.json(); rows.forEach(r=>{ const li=document.createElement('li'); li.innerHTML=`<div style="display:flex;justify-content:space-between;align-items:center;border:1px solid #e5e7eb;border-radius:.5rem;padding:.5rem .75rem;"><span>${r.name}</span><button data-room="${r.name}" type="button">Unirse</button></div>`; li.querySelector('button').onclick=(ev)=>{ el('room').value=ev.target.getAttribute('data-room'); el('join').click(); }; ul.appendChild(li); }); }
+        if (el('btnSearch')){ el('btnSearch').onclick = refreshRooms; refreshRooms(); }
+        if (el('btnCreate')){ el('btnCreate').onclick = async ()=>{ const name = el('roomCreate').value.trim(); if(!name) return; await api('/rooms','POST',{ name, is_private:false }); el('roomCreate').value=''; el('room').value=name; el('join').click(); loadMyRooms(); refreshRooms(); }; }
+      });
+    </script>
+  </body>
+  </html>
+
+

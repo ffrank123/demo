@@ -1,0 +1,66 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Acceder al chat</title>
+    <style>
+      body { font-family: system-ui, Arial, sans-serif; background:#f8fafc; margin:0; }
+      .container { max-width: 520px; margin: 4rem auto; background:#fff; border:1px solid #e5e7eb; border-radius:.75rem; padding:1.25rem; }
+      h2 { margin-top:0; }
+      input, button { width:100%; padding:.6rem .75rem; font-size:1rem; border:1px solid #cbd5e1; border-radius:.5rem; box-sizing:border-box; }
+      button { background:#2563eb; color:#fff; border-color:#2563eb; cursor:pointer; }
+      button.secondary { background:#fff; color:#0f172a; border-color:#cbd5e1; margin-left:.5rem; }
+      .row { display:flex; gap:.75rem; }
+      .stack { display:flex; flex-direction:column; gap:.75rem; }
+      small { color:#64748b }
+      a { color:#2563eb; text-decoration:none; }
+    </style>
+  </head>
+  <body>
+    <div class="container">
+      <h2>Chat en tiempo real</h2>
+      <p>Inicia sesión o regístrate para continuar.</p>
+      <div class="stack">
+        <input id="email" placeholder="Email" />
+        <input id="password" type="password" placeholder="Password" />
+        <input id="username" placeholder="Username (solo para registro)" />
+        <div class="row">
+          <button id="btnLogin">Login</button>
+          <button id="btnRegister" class="secondary">Registrar</button>
+        </div>
+        <small>Al autenticarte se guarda un token en tu navegador.</small>
+        <div id="error" style="display:none;color:#b91c1c;background:#fee2e2;border:1px solid #fecaca;border-radius:.5rem;padding:.5rem;"></div>
+      </div>
+      <p style="margin-top:1rem"><a href="/chat.html">Ir al chat</a></p>
+    </div>
+    <script>
+      function goChat(){ location.href = '/chat.html'; }
+      function setLoading(on){ document.getElementById('btnLogin').disabled=on; document.getElementById('btnRegister').disabled=on; }
+      function showError(msg){ const e=document.getElementById('error'); e.textContent=msg; e.style.display='block'; setTimeout(()=>e.style.display='none', 4000); }
+
+      async function login(email,password){
+        const r = await fetch('/auth/login/password',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,password})});
+        if(!r.ok) throw new Error('login_failed');
+        const d = await r.json(); localStorage.setItem('token', d.token); goChat();
+      }
+      async function register(email,password,username){
+        const r = await fetch('/auth/register',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,password,username})});
+        if(!r.ok) throw new Error('register_failed');
+      }
+      document.getElementById('btnLogin').onclick = async ()=>{
+        try{ setLoading(true); const e=email.value.trim(), p=password.value.trim(); if(!e||!p) return showError('Completa email y password'); await login(e,p); }
+        catch{ showError('Login falló'); }
+        finally{ setLoading(false); }
+      };
+      document.getElementById('btnRegister').onclick = async ()=>{
+        try{ setLoading(true); const e=email.value.trim(), p=password.value.trim(), u=username.value.trim(); if(!e||!p||!u) return showError('Completa email, password y username'); await register(e,p,u); await login(e,p); }
+        catch{ showError('Registro/Login falló'); }
+        finally{ setLoading(false); }
+      };
+      if (localStorage.getItem('token')) goChat();
+    </script>
+  </body>
+  </html>
+
+

@@ -1,0 +1,110 @@
+{
+  "name": "Weekly Chat Summary (SendGrid HTTP, Code Node)",
+  "nodes": [
+    {
+      "parameters": {
+        "triggerTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        }
+      },
+      "id": "CronNode",
+      "name": "Cron",
+      "type": "n8n-nodes-base.cron",
+      "typeVersion": 1,
+      "position": [
+        260,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "none",
+        "url": "http://dashboard:4000/api/stats",
+        "options": {}
+      },
+      "id": "FetchStats",
+      "name": "Fetch Stats",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        520,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "language": "JavaScript",
+        "jsCode": "const to = $env.SENDGRID_TO || 'you@example.com';\nconst from = $env.SENDGRID_FROM || 'from@example.com';\nconst subject = 'Resumen semanal del chat';\nconst stats = $json;\nconst text = `Mensajes por día: ${JSON.stringify(stats.messagesPerDay)}\\nUsuarios totales: ${(stats.users && stats.users.total_users) || 0}`;\nreturn [{ json: {\n  personalizations: [{ to: [{ email: to }] }],\n  from: { email: from },\n  subject,\n  content: [{ type: 'text/plain', value: text }]\n}}];"
+      },
+      "id": "BuildBody",
+      "name": "Build Email Body",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 1,
+      "position": [
+        780,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "none",
+        "requestMethod": "POST",
+        "url": "https://api.sendgrid.com/v3/mail/send",
+        "jsonParameters": true,
+        "options": {},
+        "sendBody": true,
+        "bodyParametersJson": "={{ $json }}",
+        "headerParametersJson": "={\n  \"Authorization\": \"Bearer {{$env.SENDGRID_API_KEY}}\",\n  \"Content-Type\": \"application/json\"\n}"
+      },
+      "id": "SendEmail",
+      "name": "Send Email (SendGrid)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        1060,
+        240
+      ]
+    }
+  ],
+  "connections": {
+    "Cron": {
+      "main": [
+        [
+          {
+            "node": "Fetch Stats",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Stats": {
+      "main": [
+        [
+          {
+            "node": "Build Email Body",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Email Body": {
+      "main": [
+        [
+          {
+            "node": "Send Email (SendGrid)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}
+
+

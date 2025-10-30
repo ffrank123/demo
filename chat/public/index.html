@@ -1,0 +1,245 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Chat en tiempo real</title>
+    <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
+    <style>
+      :root { --primary:#2563eb; --muted:#64748b; }
+      body { font-family: system-ui, Arial, sans-serif; margin: 0; background:#f8fafc; color:#0f172a; }
+      header { background:#fff; border-bottom:1px solid #e5e7eb; padding:1rem 1.25rem; position:sticky; top:0; z-index:10; }
+      .container { max-width: 960px; margin: 0 auto; padding: 1rem; }
+      .controls { display:flex; gap:.5rem; flex-wrap:wrap; align-items:center; }
+      input, button { padding:.5rem .75rem; font-size: 1rem; border:1px solid #cbd5e1; border-radius:.5rem; }
+      button { background:var(--primary); color:#fff; border-color:var(--primary); cursor:pointer; }
+      button.secondary { background:#fff; color:#0f172a; border-color:#cbd5e1; }
+      #chat { background:#fff; border:1px solid #e5e7eb; border-radius:.75rem; height: 440px; display:flex; flex-direction:column; }
+      #log { flex:1; overflow:auto; padding:1rem; }
+      .msg { margin:.25rem 0; }
+      .time { color:var(--muted); font-size:.85rem; margin-right:.5rem; }
+      .me { color:#111827; }
+      .other { color:#111827; }
+      .sys { color: var(--muted); font-style: italic; }
+      .composer { display:flex; gap:.5rem; border-top:1px solid #e5e7eb; padding:.75rem; }
+      #msg { flex:1; }
+    </style>
+  </head>
+  <body>
+    <div class="container">
+      <h2 style="margin:.5rem 0 1rem;">Chat en tiempo real</h2>
+      <p>Redirigiendo a <a href="/auth.html">/auth.html</a> ...</p>
+
+      <div id="authSection" style="background:#fff; border:1px solid #e5e7eb; border-radius:.75rem; padding:1rem; max-width:520px; display:none;">
+        <h3 style="margin:.25rem 0 .75rem;">Inicia sesión o regístrate</h3>
+        <div style="display:flex; flex-direction:column; gap:.5rem;">
+          <input id="email" placeholder="Email" />
+          <input id="password" placeholder="Password" type="password" />
+          <input id="reg_username" placeholder="Username (para registro)" />
+          <div style="display:flex; gap:.5rem;">
+            <button id="btnRegister">Registrar</button>
+            <button id="btnLogin" class="secondary">Login</button>
+          </div>
+          <small style="color:#64748b">El token se guarda en localStorage.</small>
+        </div>
+      </div>
+
+      <div id="appSection" style="display:none;">
+      <div class="controls" style="justify-content:space-between;">
+        <div style="display:flex; gap:.5rem; align-items:center; flex-wrap:wrap;">
+          <input id="room" placeholder="Sala" value="general" />
+          <input id="username" placeholder="Usuario" />
+          <button id="join">Unirse</button>
+          <button id="leave" class="secondary">Salir</button>
+          <button id="clear" class="secondary">Limpiar</button>
+        </div>
+        <div style="display:flex; gap:.5rem; align-items:center;">
+          <span id="whoami" style="color:#64748b"></span>
+          <button id="logout" class="secondary">Cerrar sesión</button>
+        </div>
+      </div>
+      <div style="display:grid; grid-template-columns: 280px 1fr; gap:1rem; align-items:start;">
+        <div id="left" style="display:flex; flex-direction:column; gap:.75rem;">
+          <div style="background:#fff; border:1px solid #e5e7eb; border-radius:.75rem; padding:1rem;">
+            <h3 style="margin:.25rem 0 .75rem;">Autenticación</h3>
+            <div style="display:flex; flex-direction:column; gap:.5rem;">
+              <input id="email" placeholder="Email" />
+              <input id="password" placeholder="Password" type="password" />
+              <input id="reg_username" placeholder="Username (registro)" />
+              <div style="display:flex; gap:.5rem;">
+                <button id="btnRegister">Registrar</button>
+                <button id="btnLogin" class="secondary">Login</button>
+              </div>
+              <small style="color:#64748b">El token se guarda en localStorage.</small>
+            </div>
+          </div>
+
+          <div style="background:#fff; border:1px solid #e5e7eb; border-radius:.75rem; padding:1rem;">
+            <h3 style="margin:.25rem 0 .75rem;">Salas</h3>
+            <div style="display:flex; gap:.5rem; margin-bottom:.5rem;">
+              <input id="roomSearch" placeholder="Buscar sala..." style="flex:1" />
+              <button id="btnSearch" class="secondary">Buscar</button>
+            </div>
+            <div style="display:flex; gap:.5rem; margin-bottom:.5rem;">
+              <input id="roomCreate" placeholder="Crear sala..." style="flex:1" />
+              <button id="btnCreate">Crear</button>
+            </div>
+            <ul id="roomList" style="list-style:none; padding-left:0; margin:0; display:flex; flex-direction:column; gap:.25rem;"></ul>
+          </div>
+        </div>
+
+        <div id="right">
+          <div id="chat">
+            <div id="log"></div>
+            <div class="composer">
+              <input id="msg" placeholder="Escribe un mensaje..." />
+              <button id="send">Enviar</button>
+            </div>
+          </div>
+        </div>
+      </div>
+      </div>
+    </div>
+    <script>
+      let socket = null;
+      const el = (id) => document.getElementById(id);
+      let currentRoom = null;
+      let currentUser = null;
+
+      function append(text, cls) {
+        const div = document.createElement('div');
+        if (cls) div.className = cls;
+        div.textContent = text;
+        el('log').appendChild(div);
+        el('log').scrollTop = el('log').scrollHeight;
+      }
+
+      function fmt(d){ const dt=new Date(d); return dt.toLocaleTimeString(); }
+      function savePrefs(){ localStorage.setItem('username', currentUser||''); localStorage.setItem('room', currentRoom||''); }
+      function loadPrefs(){ el('username').value = localStorage.getItem('username')||''; el('room').value = localStorage.getItem('room')||'general'; }
+      loadPrefs();
+      // Gate: si no hay token, mostrar auth; si hay, mostrar app
+      function updateGate(){
+        const hasToken = !!localStorage.getItem('token');
+        document.getElementById('authSection').style.display = hasToken ? 'none' : 'block';
+        document.getElementById('appSection').style.display = hasToken ? 'block' : 'none';
+        if(hasToken){ const p = parseJwt(localStorage.getItem('token')); el('whoami').textContent = 'Conectado: ' + (p.username||''); }
+      }
+      updateGate();
+
+      function parseJwt(t){ try { return JSON.parse(atob((t||'').split('.')[1])); } catch { return {}; } }
+
+      async function loginWithEmailPassword(email, password){
+        const res = await fetch('/auth/login/password', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ email, password })});
+        if(!res.ok) throw new Error('login_failed');
+        const data = await res.json();
+        localStorage.setItem('token', data.token);
+        const payload = parseJwt(data.token);
+        currentUser = payload.username || currentUser || 'user';
+        el('whoami').textContent = 'Conectado: ' + currentUser;
+        return data.token;
+      }
+
+      async function registerEmail(email, password, username){
+        const res = await fetch('/auth/register', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ email, password, username })});
+        if(!res.ok){ const e = await res.text(); throw new Error(e); }
+        return true;
+      }
+
+      el('btnRegister').onclick = async ()=>{
+        try{
+          const email = el('email').value.trim();
+          const password = el('password').value.trim();
+          const username = el('reg_username').value.trim();
+          if(!email||!password||!username) return alert('Completa email, password y username');
+          await registerEmail(email,password,username);
+          await loginWithEmailPassword(email,password);
+          localStorage.setItem('username', username);
+          alert('Registrado y autenticado');
+          updateGate();
+        }catch(err){ alert('Error registro/login'); }
+      };
+
+      el('btnLogin').onclick = async ()=>{
+        try{
+          const email = el('email').value.trim();
+          const password = el('password').value.trim();
+          if(!email||!password) return alert('Completa email y password');
+          await loginWithEmailPassword(email,password);
+          localStorage.setItem('username', currentUser||'');
+          alert('Autenticado');
+          updateGate();
+        }catch(err){ alert('Login falló'); }
+      };
+
+      el('logout').onclick = ()=>{ localStorage.removeItem('token'); el('whoami').textContent=''; if(socket) socket.disconnect(); updateGate(); };
+
+      el('join').onclick = async () => {
+        const room = el('room').value.trim();
+        let username = el('username').value.trim();
+        if(!username){
+          const tokenStored = localStorage.getItem('token');
+          const payload = tokenStored ? parseJwt(tokenStored):{};
+          username = payload.username || localStorage.getItem('username') || 'user'+Math.floor(Math.random()*1000);
+        }
+        if (!room) return; currentRoom = room; currentUser = username; savePrefs();
+        // Conectar socket con token existente o generar uno rápido
+        let token = localStorage.getItem('token');
+        if(!token){
+          const res = await fetch('/auth/login', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ username })});
+          const data = await res.json(); token = data.token; localStorage.setItem('token', token);
+        }
+        if (socket) socket.disconnect();
+        socket = io('/', { transports: ['websocket'], auth: { token } });
+        socket.on('system', (p) => append(p.message, 'sys'));
+        socket.on('history', (items) => { items.forEach(m => append(`[${fmt(m.created_at)}] ${m.username}: ${m.content}`)); });
+        socket.on('message', (m) => append(`[${fmt(m.created_at||Date.now())}] ${m.username}: ${m.content}`));
+        socket.emit('join', { room, username });
+        append(`Conectado a sala ${room} como ${username}`, 'sys');
+      };
+
+      el('send').onclick = () => {
+        const content = el('msg').value.trim();
+        if (!currentRoom || !currentUser || !content) return;
+        socket.emit('message', { room: currentRoom, username: currentUser, content });
+        el('msg').value = '';
+      };
+
+      el('leave').onclick = () => { if(socket) socket.disconnect(); append('Desconectado', 'sys'); };
+      el('clear').onclick = () => { el('log').innerHTML=''; };
+
+      // Rooms: buscar y crear
+      async function refreshRooms(){
+        const q = el('roomSearch') ? el('roomSearch').value.trim() : '';
+        try{
+          const res = await fetch('/rooms?q=' + encodeURIComponent(q||''));
+          const rows = await res.json();
+          const ul = el('roomList'); if(!ul) return; ul.innerHTML='';
+          rows.forEach(r=>{
+            const li = document.createElement('li');
+            li.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;border:1px solid #e5e7eb;border-radius:.5rem;padding:.5rem .75rem;"><span>${r.name}</span><button data-room="${r.name}">Unirse</button></div>`;
+            li.querySelector('button').onclick = async (ev)=>{
+              const roomName = ev.target.getAttribute('data-room');
+              await fetch('/rooms/' + encodeURIComponent(roomName) + '/join', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ username: currentUser || el('username').value || 'user' })});
+              el('room').value = roomName; el('join').click();
+            };
+            ul.appendChild(li);
+          });
+        }catch{}
+      }
+      if (document.getElementById('btnSearch')) {
+        el('btnSearch').onclick = refreshRooms;
+        el('btnCreate').onclick = async ()=>{
+          const name = el('roomCreate').value.trim(); if(!name) return;
+          await fetch('/rooms', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ name, is_private:false, username: currentUser || el('username').value || 'user' })});
+          el('roomCreate').value=''; el('roomSearch').value=name; refreshRooms();
+        };
+        refreshRooms();
+      }
+
+      // socket listeners se configuran tras login
+    </script>
+  </body>
+</html>
+
+
